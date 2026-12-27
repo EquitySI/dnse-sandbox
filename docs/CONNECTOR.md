@@ -1,26 +1,39 @@
-# Writing a connector
+# How this connector is built
 
-A connector is one class that speaks the core's connector contract for one venue's LIVE
-environment. The core owns the account, the fill journal, retries and rate limits; the connector
-only translates.
+## The parts
 
-## Start from the fake venue
+| Part | Holds |
+|---|---|
+| `src/vth/community_equitysi/dnse_sandbox/`, `__init__.py` | the connector's class: its id, name, environment, base URL, sign-in steps, capabilities and notes |
+| `src/vth/community_equitysi/dnse_sandbox/_dnse/` | a copy of `shared/dnse/`: signing, requests, answers, errors, fills, and the venue's stand-in for tests. `NOTES.md` there names the venue pages it follows |
+| `tests/_kit/` | a copy of `shared/kit/`: the tests that the four demo connectors share. It is not in the package |
 
-The template's class extends the core's `FakeConnector`: an in-memory venue that fills orders at
-the price it is given and contacts no host. Every contract test passes from the first commit, and
-no order leaves the machine.
+The core of vth owns the account, the caps, the order journal and the right to order: its table names this
+package for `dnse-sandbox`. The connector only translates.
 
-## Move to the venue
+## Change it
 
-1. Change the base class to `vector_trading.extensions.contracts.Connector`.
-2. Put the venue's host in `hosts` (in the class and in `[tool.vth] hosts` of `pyproject.toml`)
-   and its base URL in `base_urls`.
-3. Write each `async` method against the venue through the core's `Http`, one method at a time,
-   and keep `tests/test_contract.py` green. Record the venue's answers as fixtures with fake ids
-   and amounts; never a real key or account.
-4. Name every credential field the connector reads in `[tool.vth] credentials`.
+- Never edit `_dnse/` or `tests/_kit/`. Change `shared/dnse/` or `shared/kit/`, then run `make vendor` at the
+  repository root. `make check` compares every copy byte for byte and names a file that differs.
+- `shared/dnse/fixtures/requests.json` holds every request that the class of vth's core made for a fixed walk and
+  for 1,000 drawn orders, with a made-up key and a fixed clock. `tests/test_rules.py` compares this connector's
+  requests with it. It is not written again to make a test pass.
+- The id, the hosts and the meaning of an order, a fill or a balance do not change in a released version.
 
-## Money
+## The rules and their tests
 
-Quantities, prices and fees are `Decimal`. An order, a cancel, a fill or a balance whose meaning
-changes needs a test that replays it, and a maintainer's review.
+| Rule | In short | Test |
+|---|---|---|
+| SPL-R1 | a request equals the one the core's class made | `test_r1_*` |
+| SPL-R2 | an amount is never rounded; one that does not fit is refused before a request | `test_r2_*` |
+| SPL-R3 | one submit sends at most one order request, whatever comes back | `test_r3_*` |
+| SPL-R4 | a used-up limit is a rate limit: the sign-in stays and nothing is sent again | `test_r4_*` |
+| SPL-R5 | a fill is given once and its size never changes | `test_r5_*` |
+| SPL-R6 | a state the connector does not know is `UNKNOWN` | `test_r6_*` |
+| SPL-R7 | requests go to the demo environment only | `test_r7_*` |
+| SPL-R8 | a cancel goes out only for an order this vth home sent; a new process sends one only while the order is open | `test_r8_*` |
+| SPL-R9 | every copy equals its source in `shared/` | `scripts/tests/test_vendor.py` |
+
+`tests/test_contract.py` runs the core's contract suite on the class, `tests/test_functional.py` installs the
+package and uses it through vth in a new process, and `tests/test_sandbox_proof.py` is the walk of
+[SANDBOX_PROOF.md](SANDBOX_PROOF.md) on recorded answers. No test opens a connection.

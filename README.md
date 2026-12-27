@@ -1,59 +1,86 @@
 ---
 kind: connector
-title: "DNSE sandbox, read only"
-summary: "A DNSE OpenAPI connector for the sandbox (UAT) only and read only: balances, positions, orders, fills, quotes. It sends no order."
-tags: [vth-community, broker, dnse, vietnam, sandbox, read-only]
+title: "DNSE sandbox"
+summary: "Vietnamese shares (HOSE, HNX, UPCoM) in DNSE's sandbox, with test money and a one-time code."
+tags: [vth-community, broker, demo, vietnam, dnse]
 license: MIT
-support_url: https://github.com/EquitySI/dnse-sandbox/issues
+support_url: https://github.com/EquitySI/vth-community/issues
+former_names: [dnse, equitysi-dnse]
 changelog:
-  "1.0.1": "The code is in src/. Not released: the DNSE address of this version no longer answers."
-  "1.0.0": "The first version: the DNSE sandbox, read only. Submit and cancel refuse; no OTP or trading token is requested."
+  "2.0.0": "The connector `dnse-sandbox` that came with vth, with the same id, requests and accounts. It places orders in the DNSE sandbox."
+  "1.0.0": "The first version: a connector with another id that only read."
 ---
 
-DNSE sandbox, read only is a broker connector for vth, id `equitysi-dnse-sandbox`. It reads a
-DNSE OpenAPI sandbox (UAT) account: the sub-accounts, the cash balance, the stock positions,
-today's orders and their fills, the listed HOSE, HNX and UPCoM stocks and the latest quote.
+DNSE sandbox places orders for Vietnamese shares in DNSE's sandbox, with test money, so you can try a
+strategy or an order plan before a real account.
 
-## What it refuses
+## What it connects
 
-It is sandbox only and read only, and the code proves both before anything is sent:
+| Connector | System | Host |
+|---|---|---|
+| `dnse-sandbox` | DNSE OpenAPI sandbox: HOSE, HNX and UPCoM shares | `sb-openapi.dnse.com.vn` |
 
-- An account in any environment but SANDBOX is refused when it is opened.
-- A base URL that is not `https://openapi-uat.dnse.com.vn` (port 443, no user information, the
-  exact host) is refused when the account is opened. The host is a constant in the code
-  (`guard.py`); no field, option or environment variable changes it.
-- `submit` and `cancel` refuse with `CONNECTOR_HALTED` (reason `sandbox_read_only`) and send
-  nothing. It never asks for an OTP or a trading token, which only order entry needs.
-- Every request is checked twice before it is sent, on the request and in the HTTP transport:
-  anything but a GET over https to the sandbox host is refused and nothing is sent.
+It serves the `SANDBOX` environment only. It cannot use a live account.
 
-The guard follows the core's demo-only guard (`vector_trading.connectors.demo_guard`): the same
-URL rules, read by two parsers. With `VT_DEMO_ONLY=1` the core allows only its own `dnse-sandbox`
-and `binance-sandbox` connectors, so it refuses this one too.
+## What it can and cannot do
+
+- Reads balances, positions, open orders, fills, the instrument list and the best bid and offer.
+- Limit orders for the day, buy and sell, in lots of 100 shares.
+- Cancels an open order that this vth home sent.
+- No market order: DNSE's market orders do not mean what vth's do.
+- No derivatives, no odd lots, no withdrawal and no transfer.
+- No event stream: vth reads orders and fills when it needs them.
+
+## Before you start
+
+- **Coming from `equitysi-dnse-sandbox`?** That older connector (version 1.0.0) was read only, and its host
+  no longer answers. Add the account again under `dnse-sandbox`.
+- **One connector per DNSE account.** Do not use the same DNSE account in `dnse-lightspeed-api-v2-sandbox` at
+  the same time: each connector has its own limits and its own order journal in vth, so neither counts the
+  other's orders.
+- **Test money only.** Every order goes to DNSE's sandbox. No real money moves.
+
+## Install
+
+```sh
+vth plugins install equitysi/dnse-sandbox
+```
+
+An account you made with the connector of the same id that came with vth keeps working: its key, its cap
+and its order log stay as they are.
+
+## Add an account
+
+1. Make a key for the [DNSE sandbox](https://developers.dnse.com.vn/docs/guide/sandbox/).
+2. Open Accounts, choose Add account and pick `dnse-sandbox`. Enter the
+   API key and API secret, and the most that one order may be worth. vth sends no order
+   without that cap.
+3. Choose the kind of one-time code, then type the code. The sandbox sends no email: its guide gives the code.
+
+The same in a terminal:
+
+```sh
+vth connectors add dnse-sandbox --account demo --env sandbox
+vth connectors auth dnse-sandbox:demo
+vth connectors enable dnse-sandbox:demo --max-order-value 20000000 --caps-currency VND
+vth connectors submit dnse-sandbox:demo --order order.json          # the plan; nothing is sent
+vth connectors submit dnse-sandbox:demo --order order.json --live   # one order with test money
+```
 
 ## Hosts and what it sends
 
-One host, `openapi-uat.dnse.com.vn`, and only once a person adds a sandbox account with a DNSE
-sandbox API key and secret. Each request is a GET signed as DNSE asks (HMAC-SHA256 of the method,
-the path, a date and a nonce): it carries the API key, the date, the nonce and the signature in
-its headers, and the sub-account id and a symbol in its path or query. The secret signs the
-request and is never sent. No credential is in this repository; the tests use made-up values and
-a recording transport, and open no socket.
+It sends requests to `sb-openapi.dnse.com.vn` over https and to no other host. Any other address, a live
+host included, is refused before a connection opens.
 
-## Use it
+Each request carries the API key and a signature of the request, never the secret. Sign-in sends the
+one-time code; DNSE answers with a trading token for 8 hours, which goes with each order and cancel. An
+order request has the symbol, side, size, price and account number.
 
-Install it with `vth plugins install`, add an account with
-`vth connectors add equitysi-dnse-sandbox --account main` (it takes the connector's one
-environment, SANDBOX), and enter the sandbox key and secret at
-`vth connectors auth equitysi-dnse-sandbox:main`. The core's own
-`dnse-sandbox` connector is the one that trades the sandbox; this one only reads it.
+## Limits
 
-## Check it
-
-`make install` once, then `make check`: the checker of the vth community catalog
-(EquitySI/vth-community at the commit in `checker.txt`, with the core it pins) runs the core
-checker, `python -m vector_trading.extensions.check --type connector`, and the tests in
-`tests/`. CI runs the same with no secret.
-
-`docs/` holds the guides of this kind, and `.agents/skills/connector-developer/SKILL.md` the
-contract and the checks for an agent.
+- A price off the tick or a size that is no whole lot is refused before a request. It is never rounded.
+- Prices must lie in the day's price band. Orders are for trading hours.
+- DNSE keeps no order id of yours. When no answer comes to an order, vth shows it as unknown and does not
+  send it again; look for it in DNSE's sandbox.
+- The trading token ends after 8 hours; then the one-time code is asked again.
+- No real money was ever used with this connector, and it cannot use any.
